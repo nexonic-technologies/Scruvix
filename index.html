@@ -4,10 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Scruvix</title>
+    <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="/icon.png" />
   </head>
   <body>
-    <header class="top">
+    <header class="top glass">
       <div class="brand">
         <img src="/icon.png" alt="" width="32" height="32" />
         <div>
@@ -17,7 +18,8 @@
       </div>
       <div class="top-actions">
         <select id="lang" class="lang" aria-label="Language"></select>
-        <button id="add" class="btn ghost" data-t="add">Add images</button>
+        <button id="theme" class="btn icon ghost" type="button"></button>
+        <button id="add" class="btn outline" data-t="add">Add files</button>
         <button id="add-folder" class="btn ghost" data-t="addFolder">Add folder</button>
         <button id="clear-list" class="btn ghost" hidden data-t="clearList">Clear list</button>
       </div>
@@ -26,25 +28,29 @@
     <main>
       <section id="drop" class="drop">
         <div class="drop-inner">
-          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 31V11m0 0-8 8m8-8 8 8M10 30v5a4 4 0 0 0 4 4h20a4 4 0 0 0 4-4v-5" /></svg>
-          <h2 data-t="dropTitle">Drop JPEG, PNG or WebP images or folders</h2>
+          <div class="orb"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 31V11m0 0-8 8m8-8 8 8M10 30v5a4 4 0 0 0 4 4h20a4 4 0 0 0 4-4v-5" /></svg></div>
+          <h2 data-t="dropTitle">Drop photos, audio, video, PDFs or folders</h2>
+          <div class="formats" aria-hidden="true"><span>JPEG</span><span>HEIC</span><span>PNG</span><span>WebP</span><span>AVIF</span><span>MP4</span><span>MOV</span><span>MP3</span><span>WAV</span><span>PDF</span></div>
           <p><span data-t="dropOr">Or</span> <button id="pick" class="link" data-t="dropChoose">choose files</button>. <span data-t="dropLocal">Files are read locally and never uploaded.</span></p>
         </div>
       </section>
 
       <section id="workspace" class="workspace" hidden>
-        <aside class="files">
-          <ul id="file-list"></ul>
+        <aside class="files glass">
+          <div id="summary" class="summary" aria-live="polite"></div>
+          <ul id="file-list" role="listbox" tabindex="-1"></ul>
         </aside>
         <section id="detail" class="detail"></section>
-        <aside class="options">
+        <aside class="options glass">
+          <div id="presets" class="presets" role="group"></div>
           <h3 data-t="remove">Remove</h3>
           <div id="toggles"></div>
           <p id="c2pa-warning" class="warn" hidden></p>
-          <button id="run" class="btn primary">Clean images</button>
+          <button id="run" class="btn primary">Clean files</button>
           <button id="stop" class="btn ghost" hidden data-t="stop">Stop</button>
-          <button id="save-all" class="btn" hidden data-t="saveAll">Save all</button>
+          <button id="save-all" class="btn outline" hidden data-t="saveAll">Save all</button>
           <button id="export-all" class="btn" hidden data-t="exportAll">Export report for all</button>
+          <div id="progress" class="progress" hidden><i></i></div>
           <p id="status" class="status" role="status"></p>
         </aside>
       </section>
