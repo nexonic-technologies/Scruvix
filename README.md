@@ -4,6 +4,8 @@
 
 <p align="center"><strong>Inspect. Sanitize. Verify.</strong></p>
 
+<p align="center"><a href="https://nexonictechnologies.com/project/scruvix/"><strong>Website</strong></a> · <a href="https://github.com/nexonic-technologies/Scruvix/releases/latest">Download</a> · Made by <a href="https://nexonictechnologies.com/">Nexonic Technologies</a></p>
+
 ## What it does
 
 - **Inspects real files.** EXIF (camera, dates, GPS location, serial numbers), XMP, IPTC, ICC colour profiles, comments, unknown blocks and data hidden after the image.
