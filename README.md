@@ -1,5 +1,10 @@
 <p align="center"><img src="src-tauri/icons/128x128.png" width="96" alt="Scruvix" /></p>
 <h1 align="center">Scruvix</h1>
+
+<p align="center">
+  <a href="https://github.com/nexonic-technologies"><img src="https://img.shields.io/github/followers/nexonic-technologies?label=Follow%20Nexonic&style=social" alt="Follow Nexonic Technologies on GitHub"></a>
+  <a href="https://github.com/nexonic-technologies/Scruvix"><img src="https://img.shields.io/github/stars/nexonic-technologies/Scruvix?style=social" alt="Star Scruvix on GitHub"></a>
+</p>
 <p align="center">Inspect and remove metadata and Content Credentials from photos, audio, video and PDFs. Offline, lossless, open source.</p>
 
 <p align="center"><strong>Inspect. Sanitize. Verify.</strong></p>
@@ -108,3 +113,7 @@ The engine (`crates/clear-core`) has no GUI dependencies and can be used on its 
 ## License
 
 MIT. Third-party licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and shipped with every build.
+
+---
+
+<p align="center"><sub>Made by <a href="https://nexonictechnologies.com">Nexonic Technologies</a> · <a href="https://github.com/nexonic-technologies"><b>Follow us on GitHub</b></a> for new releases · <a href="https://github.com/nexonic-technologies/Scruvix">⭐ Star Scruvix</a> if it helps you</sub></p>
