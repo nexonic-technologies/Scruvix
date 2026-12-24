@@ -104,7 +104,7 @@ impl<'a> Tiff<'a> {
         (0..count as usize)
             .map(|k| {
                 let (n, d) = (t.u32(k * 8)?, t.u32(k * 8 + 4)?);
-                (d != 0).then(|| n as f64 / d as f64)
+                (d != 0).then_some(n as f64 / d as f64)
             })
             .collect()
     }
