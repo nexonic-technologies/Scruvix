@@ -38,7 +38,7 @@
       <section id="workspace" class="workspace" hidden>
         <aside class="files glass">
           <div id="summary" class="summary" aria-live="polite"></div>
-          <ul id="file-list" role="listbox" tabindex="-1"></ul>
+          <ul id="file-list" role="listbox" aria-multiselectable="true" tabindex="-1"></ul>
         </aside>
         <section id="detail" class="detail"></section>
         <aside class="options glass">
@@ -46,12 +46,14 @@
           <h3 data-t="remove">Remove</h3>
           <div id="toggles"></div>
           <p id="c2pa-warning" class="warn" hidden></p>
+          <div class="act">
           <button id="run" class="btn primary">Clean files</button>
           <button id="stop" class="btn ghost" hidden data-t="stop">Stop</button>
           <button id="save-all" class="btn outline" hidden data-t="saveAll">Save all</button>
           <button id="export-all" class="btn" hidden data-t="exportAll">Export report for all</button>
           <div id="progress" class="progress" hidden><i></i></div>
           <p id="status" class="status" role="status"></p>
+          </div>
         </aside>
       </section>
     </main>

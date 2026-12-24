@@ -2,6 +2,16 @@
 
 Running notes so anyone can pick up the work where it stopped.
 
+## 2026-12-24: work with selected files (issue #16)
+
+- Every file has a tick box. Clean, Save and Remove act on the ticked files, or on the whole list when nothing is ticked. The buttons say how many files they will use.
+- Ctrl/⌘-click or Space ticks a file, Shift-click ticks a range, Ctrl/⌘+A ticks all, Delete removes the ticked files.
+- Right-click menu: clean, save, remove, select all, select none.
+- Fixed: files that could not be read were left out of a clean without a word. The message now counts them.
+- Fixed: a failed clean-up of old results left the app stuck on "Working…".
+- Fixed: the "stamp" animation on the verification card never played.
+- The Clean and Save buttons stay in view on small windows.
+
 ## 2026-12-04: interface redesign, bug fixes, new features
 
 ### Design

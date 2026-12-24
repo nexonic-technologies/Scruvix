@@ -74,7 +74,7 @@ const en: Dict = {
   "err.io": "The file could not be read or written. Check that it still exists and that you have permission.",
   "err.unverified": "This result did not pass verification and cannot be saved.",
   "err.gone": "This result is no longer available. Clean the file again.",
-  errDetail: "Details", errorsN: "{n} files could not be processed.",
+  errDetail: "Details", errorsN: "Could not be processed: {n}.",
   "m.c2pa_broken": "Content Credentials were kept, but they no longer match the file because other metadata changed. Viewers will report them as invalid.",
   "m.c2pa_removed": "Embedded Content Credentials were removed from this file. Copies elsewhere, cloud records and platform labels are not affected.",
   "m.image_changed": "The image data changed.",
@@ -96,7 +96,14 @@ const en: Dict = {
   "sumIdent": "{n} identifying fields",
   "sumLocation": "{n} with location",
   "sumVerified": "{n} verified",
-  "notAllSaved": "{n} files could not be written.",
+  "notAllSaved": "Could not be written: {n}.",
+  "cleanTicked": "Clean {n} selected",
+  "saveTicked": "Save {n} selected",
+  "removeTicked": "Remove {n} selected",
+  "selectAll": "Select all",
+  "selectNone": "Select none",
+  "selectFile": "Select {name}",
+  "leftOut": "Left out because it could not be read: {n}.",
 };
 
 const es: Dict = {
@@ -272,6 +279,13 @@ const es: Dict = {
   "sumLocation": "{n} con ubicación",
   "sumVerified": "{n} verificados",
   "notAllSaved": "No se pudieron escribir {n} archivos.",
+  "cleanTicked": "Limpiar {n} seleccionados",
+  "saveTicked": "Guardar {n} seleccionados",
+  "removeTicked": "Quitar {n} seleccionados",
+  "selectAll": "Seleccionar todo",
+  "selectNone": "No seleccionar nada",
+  "selectFile": "Seleccionar {name}",
+  "leftOut": "{n} archivos no se pudieron leer y se omitieron.",
 };
 
 const fr: Dict = {
@@ -447,6 +461,13 @@ const fr: Dict = {
   "sumLocation": "{n} avec position",
   "sumVerified": "{n} vérifiés",
   "notAllSaved": "{n} fichiers n’ont pas pu être écrits.",
+  "cleanTicked": "Nettoyer {n} sélectionnés",
+  "saveTicked": "Enregistrer {n} sélectionnés",
+  "removeTicked": "Retirer {n} sélectionnés",
+  "selectAll": "Tout sélectionner",
+  "selectNone": "Ne rien sélectionner",
+  "selectFile": "Sélectionner {name}",
+  "leftOut": "{n} fichiers illisibles ont été ignorés.",
 };
 
 const de: Dict = {
@@ -622,6 +643,13 @@ const de: Dict = {
   "sumLocation": "{n} mit Standort",
   "sumVerified": "{n} verifiziert",
   "notAllSaved": "{n} Dateien konnten nicht geschrieben werden.",
+  "cleanTicked": "{n} ausgewählte bereinigen",
+  "saveTicked": "{n} ausgewählte speichern",
+  "removeTicked": "{n} ausgewählte entfernen",
+  "selectAll": "Alle auswählen",
+  "selectNone": "Auswahl aufheben",
+  "selectFile": "{name} auswählen",
+  "leftOut": "{n} Dateien konnten nicht gelesen werden und wurden ausgelassen.",
 };
 
 const pt: Dict = {
@@ -797,6 +825,13 @@ const pt: Dict = {
   "sumLocation": "{n} com localização",
   "sumVerified": "{n} verificados",
   "notAllSaved": "{n} arquivos não puderam ser gravados.",
+  "cleanTicked": "Limpar {n} selecionados",
+  "saveTicked": "Salvar {n} selecionados",
+  "removeTicked": "Remover {n} selecionados",
+  "selectAll": "Selecionar tudo",
+  "selectNone": "Limpar seleção",
+  "selectFile": "Selecionar {name}",
+  "leftOut": "{n} arquivos não puderam ser lidos e ficaram de fora.",
 };
 
 const ar: Dict = {
@@ -972,6 +1007,13 @@ const ar: Dict = {
   "sumLocation": "{n} بها موقع",
   "sumVerified": "{n} تم التحقق منها",
   "notAllSaved": "تعذّرت كتابة {n} ملفات.",
+  "cleanTicked": "تنظيف {n} محددة",
+  "saveTicked": "حفظ {n} محددة",
+  "removeTicked": "إزالة {n} محددة",
+  "selectAll": "تحديد الكل",
+  "selectNone": "إلغاء التحديد",
+  "selectFile": "تحديد {name}",
+  "leftOut": "تعذرت قراءة {n} ملفات وتم تجاوزها.",
 };
 
 const ur: Dict = {
@@ -1147,6 +1189,13 @@ const ur: Dict = {
   "sumLocation": "{n} میں مقام",
   "sumVerified": "{n} تصدیق شدہ",
   "notAllSaved": "{n} فائلیں لکھی نہیں جا سکیں۔",
+  "cleanTicked": "{n} منتخب صاف کریں",
+  "saveTicked": "{n} منتخب محفوظ کریں",
+  "removeTicked": "{n} منتخب ہٹائیں",
+  "selectAll": "سب منتخب کریں",
+  "selectNone": "انتخاب ختم کریں",
+  "selectFile": "{name} منتخب کریں",
+  "leftOut": "{n} فائلیں پڑھی نہ جا سکیں اور چھوڑ دی گئیں۔",
 };
 
 const zh: Dict = {
@@ -1322,6 +1371,13 @@ const zh: Dict = {
   "sumLocation": "{n} 个含位置",
   "sumVerified": "{n} 个已验证",
   "notAllSaved": "{n} 个文件无法写入。",
+  "cleanTicked": "清理所选 {n} 个",
+  "saveTicked": "保存所选 {n} 个",
+  "removeTicked": "移除所选 {n} 个",
+  "selectAll": "全选",
+  "selectNone": "取消选择",
+  "selectFile": "选择 {name}",
+  "leftOut": "{n} 个文件无法读取，已跳过。",
 };
 
 const DICTS: Record<Lang, Dict> = { en, es, fr, de, pt, ar, ur, zh };
