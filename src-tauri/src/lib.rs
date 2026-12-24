@@ -441,7 +441,7 @@ async fn save_one(
             .dialog()
             .file()
             .set_file_name(&name)
-            .add_filter("Image", &[ext(ready.format)])
+            .add_filter(ext(ready.format).to_uppercase(), &[ext(ready.format)])
             .blocking_save_file()
         else {
             return Ok(None);
@@ -457,6 +457,9 @@ async fn save_one(
 
 /// Desktop: asks for a folder and saves every verified result there,
 /// choosing new names so nothing is overwritten. Unverified results are skipped.
+/// One file that cannot be written does not stop the rest; the interface
+/// compares what was saved with what it asked for. It is an error only when
+/// nothing could be written.
 #[tauri::command]
 async fn save_all(
     app: AppHandle,
@@ -479,6 +482,7 @@ async fn save_all(
             .into_path()
             .map_err(|_| "io|Unsupported folder.".to_string())?;
         let mut saved = Vec::new();
+        let mut first_error = None;
         for (id, name) in items {
             let Ok(ready) = verified_file(&outputs, id) else {
                 continue;
@@ -504,11 +508,19 @@ async fn save_all(
                 n += 1;
             }
             let time_from = ready.source.as_deref().filter(|_| keep_time);
-            atomic_copy(&ready.file, &dest, time_from)?;
+            if let Err(e) = atomic_copy(&ready.file, &dest, time_from) {
+                first_error.get_or_insert(e);
+                continue;
+            }
             saved.push(Saved {
                 id,
                 name: dest.file_name().unwrap().to_string_lossy().into_owned(),
             });
+        }
+        if saved.is_empty() {
+            if let Some(e) = first_error {
+                return Err(e);
+            }
         }
         Ok(Some((dir.to_string_lossy().into_owned(), saved)))
     }
@@ -678,6 +690,13 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("failed to start Scruvix");
     app.run(|_app, _event| {
+        // Cleaned copies live in private storage only for this session; remove
+        // them on exit rather than waiting for the next launch.
+        if let tauri::RunEvent::Exit = _event {
+            if let Ok(dir) = output_dir(_app) {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
         // macOS: Finder "Open With" and files dropped on the Dock icon.
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { urls } = _event {

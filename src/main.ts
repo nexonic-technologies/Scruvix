@@ -44,6 +44,10 @@ type Source = { path: string } | { uri: string } | { file: File };
 interface Item {
   id: number; name: string; source: Source; thumb: string;
   info?: Inspection; error?: AppError; report?: CleanReport; outputId?: number; saved?: string;
+  /** The report arrived since the detail was last drawn (plays the stamp once). */
+  fresh?: boolean;
+  /** Ticked in the list: cleaning, saving and removing then act on the ticked files only. */
+  ticked?: boolean;
 }
 
 const VERSION = "0.5.0";
@@ -60,6 +64,9 @@ const ALL_EXT = ["jpg", "jpeg", "png", "webp", "heic", "heif", "avif", "wav", "m
 const PREVIEW = new Set<Format>(["jpeg", "png", "webp", "avif"]);
 /** Fields that commonly identify a person, device or place. */
 const SENSITIVE = /GPS|Latitude|Longitude|Altitude|serial|owner|Artist|Creator|Copyright|Camera make|Camera model|Host computer|Unique image ID|By-line|City|Country|location/i;
+const LOCATION = /GPS|Latitude|Longitude|location|ISO6709/i;
+const hasLocation = (i: Inspection) => i.details.some((f) => f.group === "GPS" || LOCATION.test(f.name));
+const identifying = (i: Inspection) => i.details.filter((f) => SENSITIVE.test(f.name) || f.group === "GPS").length;
 const REMOVE_KEYS: (keyof Options)[] = ["exif", "xmp", "iptc", "comments", "other", "embedded", "icc", "c2pa"];
 const KEEP_KEYS: (keyof Options)[] = ["keep_orientation", "keep_dates", "keep_resolution"];
 
@@ -71,10 +78,35 @@ let nextId = 1;
 let busy = false;
 let keepFileTime = false;
 let detailFilter = "";
-const options: Options = {
+const RECOMMENDED: Options = {
   exif: true, xmp: true, iptc: true, icc: false, c2pa: false, comments: true, other: true, embedded: false,
   keep_orientation: true, keep_dates: false, keep_resolution: true,
 };
+const EVERYTHING: Options = {
+  exif: true, xmp: true, iptc: true, icc: true, c2pa: true, comments: true, other: true, embedded: true,
+  keep_orientation: false, keep_dates: false, keep_resolution: false,
+};
+const PRESETS: [string, Options][] = [["presetRecommended", RECOMMENDED], ["presetAll", EVERYTHING]];
+const OPTIONS_KEY = "scruvix.options";
+const THEME_KEY = "scruvix.theme";
+
+/** Choices are remembered on this device (never sent anywhere). */
+function loadOptions(): Options {
+  const o = { ...RECOMMENDED };
+  try {
+    const saved = JSON.parse(localStorage.getItem(OPTIONS_KEY) ?? "null") as Partial<Options & { keep_time: boolean }> | null;
+    if (saved) {
+      for (const k of Object.keys(o) as (keyof Options)[]) if (typeof saved[k] === "boolean") o[k] = saved[k]!;
+      if (typeof saved.keep_time === "boolean") keepFileTime = saved.keep_time;
+    }
+  } catch { /* storage unavailable or damaged: use defaults */ }
+  return o;
+}
+function storeOptions() {
+  try { localStorage.setItem(OPTIONS_KEY, JSON.stringify({ ...options, keep_time: keepFileTime })); } catch { /* ignore */ }
+}
+const options: Options = loadOptions();
+const sameOptions = (a: Options, b: Options) => (Object.keys(a) as (keyof Options)[]).every((k) => a[k] === b[k]);
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -153,6 +185,7 @@ function baseName(path: string): string {
 
 async function addSources(sources: { name: string; source: Source }[]) {
   let n = 0;
+  let failed = 0;
   for (const f of sources) {
     status(t("reading", { i: ++n, n: sources.length }));
     const item: Item = { id: nextId++, name: f.name, source: f.source, thumb: "" };
@@ -162,12 +195,12 @@ async function addSources(sources: { name: string; source: Source }[]) {
       if (!/\.[a-z0-9]{3,4}$/i.test(item.name)) item.name += "." + EXT[item.info.format];
     } catch (e) {
       item.error = toError(e);
+      failed++;
     }
     items.push(item);
     if (selected < 0) selected = 0;
     if (n % 10 === 0) render();
   }
-  const failed = items.filter((i) => !i.info).length;
   status(
     !sources.length ? t("noneFound")
       : failed ? t("errorsN", { n: failed })
@@ -240,9 +273,16 @@ async function onDrop(ev: DragEvent) {
 // ---------- Cleaning and saving ----------
 let stopRequested = false;
 
-async function runClean() {
+/** The ticked files, or the whole list when nothing is ticked. */
+function scope(): Item[] {
+  const ticked = items.filter((i) => i.ticked);
+  return ticked.length ? ticked : items;
+}
+
+async function runClean(only: Item[] = scope()) {
   if (busy) return;
-  const todo = items.filter((i) => i.info);
+  const todo = only.filter((i) => i.info);
+  const unreadable = only.length - todo.length;
   if (!todo.length) return;
   busy = true;
   stopRequested = false;
@@ -251,7 +291,7 @@ async function runClean() {
   let done = 0;
   let next = 0;
   const old = todo.map((i) => i.outputId).filter((x): x is number => x !== undefined);
-  if (old.length) await api.discard(old);
+  if (old.length) await api.discard(old).catch(() => { /* already gone */ });
   for (const i of todo) {
     i.report = undefined;
     i.outputId = undefined;
@@ -259,6 +299,7 @@ async function runClean() {
     i.error = undefined;
   }
   status(t("cleaning", { i: 0, n: todo.length }));
+  progress(0, todo.length);
   // Desktop cleans several files at once from disk; phones hold each file in
   // memory, so they go one at a time.
   const workers = isAndroid ? 1 : Math.max(1, Math.min(4, navigator.hardwareConcurrency || 2));
@@ -269,23 +310,28 @@ async function runClean() {
         const r = await cleanSource(item.source, options);
         item.outputId = r.id;
         item.report = r.report;
+        item.fresh = true;
       } catch (e) {
         item.error = toError(e);
       }
       done++;
       status(t("cleaning", { i: done, n: todo.length }));
+      progress(done, todo.length);
       if (done % 10 === 0) render();
     }
   };
   await Promise.all(Array.from({ length: Math.min(workers, todo.length) }, worker));
   busy = false;
   $("stop").hidden = true;
+  progress(0, 0);
   const processed = todo.filter((i) => i.report || i.error);
   const failed = processed.filter((i) => !i.report?.verified).length;
   if (processed.length < todo.length) {
     status(t("stopped", { done: processed.length, n: todo.length }), failed > 0);
   } else {
-    status(failed ? t("cleanedSome", { ok: todo.length - failed, bad: failed }) : t("cleanedAll", { n: todo.length }), failed > 0);
+    // Say so when files were left out, instead of looking as if all were cleaned.
+    status((failed ? t("cleanedSome", { ok: todo.length - failed, bad: failed }) : t("cleanedAll", { n: todo.length })) +
+      (unreadable ? " " + t("leftOut", { n: unreadable }) : ""), failed + unreadable > 0);
   }
   render();
 }
@@ -318,8 +364,10 @@ async function saveOne(item: Item) {
 }
 
 async function saveAll() {
-  const ready = items.filter(savable);
-  const skipped = items.filter((i) => i.outputId !== undefined).length - ready.length;
+  const list = scope();
+  const ready = list.filter(savable);
+  if (!ready.length) return;
+  const skipped = list.filter((i) => i.outputId !== undefined).length - ready.length;
   if (isAndroid) {
     for (const item of ready) await saveOne(item);
     return;
@@ -335,7 +383,9 @@ async function saveAll() {
       const item = items.find((i) => i.outputId === s.id);
       if (item) item.saved = s.name;
     }
-    status(t("savedTo", { n: saved.length, dir }) + (skipped ? " " + t("skipped", { n: skipped }) : ""));
+    const unwritten = ready.length - saved.length;
+    status(t("savedTo", { n: saved.length, dir }) + (skipped ? " " + t("skipped", { n: skipped }) : "") +
+      (unwritten ? " " + t("notAllSaved", { n: unwritten }) : ""), unwritten > 0);
   } catch (e) {
     status(t("couldNotSave", { e: errText(toError(e)) }), true);
   }
@@ -391,6 +441,12 @@ async function exportReport(list: Item[]) {
 }
 
 // ---------- Rendering ----------
+function progress(done: number, total: number) {
+  const bar = $("progress");
+  bar.hidden = total === 0;
+  (bar.firstElementChild as HTMLElement).style.width = total ? `${Math.round((done / total) * 100)}%` : "0";
+}
+
 function status(text: string, error = false) {
   const el = $("status");
   el.textContent = text;
@@ -466,14 +522,14 @@ function labels(blocks: Block[]): string {
   return [...counts].map(([l, n]) => esc(l) + (n > 1 ? ` ×${n}` : "")).join(", ");
 }
 
-function reportCard(r: CleanReport): string {
+function reportCard(r: CleanReport, fresh = false): string {
   const kinds = [...new Set(r.before.blocks.map((b) => b.kind))];
   const removed = kinds.filter((k) => !r.after.blocks.some((b) => b.kind === k));
   const kept = [...new Set(r.after.blocks.map((b) => b.kind))];
   const credBroken = r.after.credentials.present && !["valid", "trusted"].includes(r.after.credentials.state) &&
     ["valid", "trusted"].includes(r.before.credentials.state);
   const extras = [r.after.has_alpha ? t("transparencyKept") : "", r.after.animated ? t("animationKept") : ""].filter(Boolean);
-  return `<div class="card report ${r.verified && !credBroken ? "good" : "attention"}">
+  return `<div class="card report ${r.verified && !credBroken ? "good" : "attention"}${fresh ? " fresh" : ""}">
     <h4>${r.verified ? t("verifiedAfter") : t("verificationFailed")}</h4>
     ${r.problems.map((p) => `<p class="note bad-note">${esc(msgText(p))}</p>`).join("")}
     <ul class="checks">
@@ -538,17 +594,20 @@ function renderDetail() {
   const i = item.info;
   const groups = [...new Set(i.blocks.map((b) => b.kind))];
   const r = item.report;
-  const showAfter = r?.verified;
-  const preview = item.thumb ? `<img src="${item.thumb}" alt="" />` : `<div class="noprev">${t("noPreview")}</div>`;
+  // Side-by-side only helps when there is a picture to compare.
+  const showAfter = r?.verified && !!item.thumb;
+  const fresh = item.fresh;
+  item.fresh = false;
+  const preview = item.thumb ? `<img src="${item.thumb}" alt="" />` : `<div class="noprev">${i.format.toUpperCase()}</div>`;
   el.innerHTML = `
     <div class="preview ${showAfter ? "split" : ""}">
       <figure>${preview}<figcaption>${t("original")} · ${size(i.size)}</figcaption></figure>
       ${showAfter ? `<figure class="appear">${preview}<figcaption>${t("cleaned")} · ${size(r!.after.size)} · ${t("identicalPixels")}</figcaption></figure>` : ""}
     </div>
     ${i.warnings.map((w) => `<p class="note">${esc(w)}</p>`).join("")}
-    <div class="meta-line">${i.format.toUpperCase()}${i.width ? ` · ${i.width} × ${i.height}` : ""}${i.has_alpha ? " · alpha" : ""}${i.animated ? " · ▶" : ""}</div>
+    <div class="meta-line"><span>${i.format.toUpperCase()}</span>${i.width ? `<span>${i.width} × ${i.height}</span>` : ""}${i.has_alpha ? "<span>alpha</span>" : ""}${i.animated ? "<span>▶</span>" : ""}${hasLocation(i) ? `<span class="chip loc">${t("chipLocation")}</span>` : ""}</div>
     ${item.error ? errorCard(item) : ""}
-    ${r ? reportCard(r) : ""}
+    ${r ? reportCard(r, fresh) : ""}
     <div class="actions">
       ${savable(item) ? `<button class="btn primary" id="save-one">${item.saved ? t("saveAgain", { name: esc(item.saved) }) : t("saveOne")}</button>` : ""}
       <button class="btn" id="export-one">${t("exportReport")}</button>
@@ -575,20 +634,154 @@ function renderDetail() {
   });
 }
 
+function renderSummary() {
+  const box = $("summary");
+  const ok = items.filter((i) => i.info);
+  const ident = ok.reduce((a, i) => a + identifying(i.info!), 0);
+  const loc = ok.filter((i) => hasLocation(i.info!)).length;
+  const verified = items.filter((i) => i.report?.verified).length;
+  const ticked = items.filter((i) => i.ticked).length;
+  box.innerHTML = [
+    `<label class="pick-all"><input type="checkbox" id="tick-all" ${busy ? "disabled" : ""} /><span>${t("sumFiles", { n: items.length })}</span></label>`,
+    ident ? `<span class="hot">${t("sumIdent", { n: ident })}</span>` : "",
+    loc ? `<span class="hot">${t("sumLocation", { n: loc })}</span>` : "",
+    verified ? `<span class="good">${t("sumVerified", { n: verified })}</span>` : "",
+    ticked ? `<button type="button" class="btn small-btn" id="remove-ticked" ${busy ? "disabled" : ""}>${t("removeTicked", { n: ticked })}</button>` : "",
+  ].join("");
+  const all = box.querySelector<HTMLInputElement>("#tick-all")!;
+  all.checked = ticked > 0 && ticked === items.length;
+  all.indeterminate = ticked > 0 && ticked < items.length;
+  all.title = t("selectAll");
+  all.setAttribute("aria-label", t("selectAll"));
+  all.addEventListener("change", () => tickAll(all.checked));
+  box.querySelector("#remove-ticked")?.addEventListener("click", () => void removeItems(items.filter((i) => i.ticked)));
+}
+
+let tickAnchor = 0;
+function tick(idx: number, on: boolean, range = false) {
+  if (busy || !items[idx]) return;
+  const from = range ? Math.min(tickAnchor, idx) : idx;
+  const to = range ? Math.max(tickAnchor, idx) : idx;
+  for (let k = from; k <= to; k++) if (items[k]) items[k].ticked = on;
+  tickAnchor = idx;
+  render();
+}
+function tickAll(on: boolean) {
+  if (busy) return;
+  for (const i of items) i.ticked = on;
+  render();
+}
+
+const X_ICON = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>`;
+
 function renderList() {
   const ul = $("file-list");
+  const hadFocus = ul.contains(document.activeElement);
   ul.innerHTML = items.map((it, idx) => {
     const r = it.report;
     const tag = it.error && !it.info ? `<span class="chip bad">${it.error.code === "unsupported" ? t("chipUnsupported") : t("chipFailed")}</span>`
       : it.error && !r ? `<span class="chip bad">${t("chipFailed")}</span>`
       : r ? (r.verified ? `<span class="chip ok">${it.saved ? t("chipSaved") : t("chipVerified")}</span>` : `<span class="chip bad">${t("chipNotVerified")}</span>`)
       : `<span class="chip">${t("chipFound", { n: it.info!.blocks.length })}</span>`;
-    return `<li data-i="${idx}" class="${idx === selected ? "sel" : ""}">
-      ${it.thumb ? `<img src="${it.thumb}" alt="" />` : `<div class="noimg"></div>`}
-      <div><b>${esc(it.name)}</b><small>${it.info ? size(it.info.size) : ""}</small></div>${tag}</li>`;
+    const loc = it.info && !r && hasLocation(it.info) ? `<span class="chip loc">${t("chipLocation")}</span>` : "";
+    const thumb = it.thumb ? `<img src="${it.thumb}" alt="" />` : `<div class="noimg">${it.info ? EXT[it.info.format].toUpperCase() : "?"}</div>`;
+    return `<li data-i="${idx}" role="option" aria-selected="${idx === selected}" tabindex="${idx === selected ? 0 : -1}" aria-checked="${!!it.ticked}" class="${idx === selected ? "sel" : ""}${it.ticked ? " ticked" : ""}">
+      <input type="checkbox" class="tick" tabindex="-1" aria-label="${t("selectFile", { name: esc(it.name) })}" ${it.ticked ? "checked" : ""} ${busy ? "disabled" : ""} />
+      ${thumb}<div><b title="${esc(it.name)}">${esc(it.name)}</b><small>${it.info ? size(it.info.size) : ""}${loc}</small></div>
+      <span class="tags">${tag}<button class="x" data-x="${idx}" type="button" title="${t("removeItem")}" aria-label="${t("removeItem")}" ${busy ? "disabled" : ""}>${X_ICON}</button></span></li>`;
   }).join("");
-  ul.querySelectorAll("li").forEach((li) => li.addEventListener("click", () => { selected = Number(li.dataset.i); render(); }));
+  ul.querySelectorAll<HTMLLIElement>("li").forEach((li) => {
+    const idx = Number(li.dataset.i);
+    li.addEventListener("click", (e) => {
+      const at = e.target as HTMLElement;
+      if (at.closest(".x")) { e.stopPropagation(); void removeItems([items[idx]]); return; }
+      if (at.closest(".tick") || e.ctrlKey || e.metaKey) { tick(idx, !items[idx].ticked); return; }
+      if (e.shiftKey) { tick(idx, true, true); return; }
+      tickAnchor = idx;
+      select(idx);
+    });
+    li.addEventListener("contextmenu", (e) => { e.preventDefault(); openMenu(idx, e.clientX, e.clientY); });
+  });
+  if (hadFocus) ul.querySelector<HTMLLIElement>("li.sel")?.focus();
 }
+
+function select(idx: number) {
+  if (idx < 0 || idx >= items.length) return;
+  if (idx !== selected) detailFilter = "";
+  selected = idx;
+  render();
+  $("file-list").querySelector<HTMLLIElement>("li.sel")?.scrollIntoView({ block: "nearest" });
+}
+
+/** Removes files from the list and deletes their private cleaned copies. The originals are not touched. */
+async function removeItems(gone: Item[]) {
+  if (busy || !gone.length) return;
+  const drop = new Set(gone);
+  const current = items[selected];
+  const before = items.slice(0, selected).filter((i) => !drop.has(i)).length;
+  const kept = items.filter((i) => !drop.has(i));
+  items.splice(0, items.length, ...kept);
+  if (current && !drop.has(current)) selected = items.indexOf(current);
+  else { selected = Math.min(before, items.length - 1); detailFilter = ""; }
+  tickAnchor = Math.max(0, selected);
+  for (const i of gone) if (i.thumb) URL.revokeObjectURL(i.thumb);
+  status("");
+  render();
+  $("file-list").querySelector<HTMLLIElement>("li.sel")?.focus();
+  const ids = gone.map((i) => i.outputId).filter((x): x is number => x !== undefined);
+  if (ids.length) await api.discard(ids).catch(() => { /* already gone */ });
+}
+
+// ---------- Right-click menu ----------
+function closeMenu() { document.getElementById("menu")?.remove(); }
+
+/** Acts on the ticked files when the clicked one is ticked, otherwise on that file. */
+function openMenu(idx: number, x: number, y: number) {
+  closeMenu();
+  const item = items[idx];
+  if (busy || !item) return;
+  select(idx);
+  const target = item.ticked ? items.filter((i) => i.ticked) : [item];
+  const n = target.length;
+  const entries: [string, boolean, () => void][] = [
+    [n > 1 ? t("cleanTicked", { n }) : t("clean1"), target.some((i) => i.info), () => void runClean(target)],
+    [t("saveOne"), n === 1 && savable(item), () => void saveOne(item)],
+    [n > 1 ? t("removeTicked", { n }) : t("removeItem"), true, () => void removeItems(target)],
+    [t("selectAll"), items.some((i) => !i.ticked), () => tickAll(true)],
+    [t("selectNone"), items.some((i) => i.ticked), () => tickAll(false)],
+  ];
+  const menu = document.createElement("div");
+  menu.id = "menu";
+  menu.className = "menu glass";
+  menu.setAttribute("role", "menu");
+  for (const [label, on, act] of entries) {
+    if (!on) continue;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "menuitem");
+    b.textContent = label;
+    b.addEventListener("click", () => { closeMenu(); act(); });
+    menu.append(b);
+  }
+  document.body.append(menu);
+  const box = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, innerWidth - box.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, innerHeight - box.height - 8))}px`;
+  menu.querySelector("button")?.focus();
+  menu.addEventListener("keydown", (e) => {
+    const all = [...menu.querySelectorAll("button")];
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === "ArrowDown") all[(at + 1) % all.length].focus();
+    else if (e.key === "ArrowUp") all[(at + all.length - 1) % all.length].focus();
+    else if (e.key === "Escape" || e.key === "Tab") { closeMenu(); $("file-list").querySelector<HTMLLIElement>("li.sel")?.focus(); }
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+}
+document.addEventListener("pointerdown", (e) => { if (!(e.target as HTMLElement).closest("#menu")) closeMenu(); });
+window.addEventListener("blur", closeMenu);
+window.addEventListener("resize", closeMenu);
 
 function toggleHtml(key: string, checked: boolean, sep = false) {
   return `<label class="toggle ${sep ? "sep" : ""}">
@@ -607,10 +800,24 @@ function renderOptions() {
     box.querySelectorAll("input").forEach((inp) => inp.addEventListener("change", () => {
       if (inp.dataset.k === "keep_time") keepFileTime = inp.checked;
       else options[inp.dataset.k as keyof Options] = inp.checked;
+      storeOptions();
       render();
     }));
   }
-  for (const k of KEEP_KEYS) box.querySelector<HTMLInputElement>(`input[data-k="${k}"]`)!.disabled = !options.exif;
+  // Options are fixed while a batch runs, so every file in it is cleaned the same way.
+  box.querySelectorAll<HTMLInputElement>("input").forEach((inp) => {
+    const k = inp.dataset.k as keyof Options | "keep_time";
+    if (k !== "keep_time") inp.checked = options[k];
+    inp.disabled = busy || ((KEEP_KEYS as string[]).includes(k) && !options.exif);
+  });
+  const presets = $("presets");
+  presets.innerHTML = PRESETS.map(([key, o]) =>
+    `<button type="button" data-p="${key}" class="${sameOptions(options, o) ? "on" : ""}" aria-pressed="${sameOptions(options, o)}" ${busy ? "disabled" : ""}>${t(key)}</button>`).join("");
+  presets.querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.addEventListener("click", () => {
+    Object.assign(options, PRESETS.find(([k]) => k === b.dataset.p)![1]);
+    storeOptions();
+    render();
+  }));
   const removes: Record<Kind, boolean> = {
     exif: options.exif, xmp: options.xmp, iptc: options.iptc, icc: options.icc, c2pa: options.c2pa,
     comment: options.comments, embedded: options.embedded, other: options.other,
@@ -620,10 +827,16 @@ function renderOptions() {
   warn.hidden = !(breaks && !options.c2pa);
   warn.textContent = t("c2paWarning");
   const run = $<HTMLButtonElement>("run");
-  const n = items.filter((i) => i.info).length;
+  const some = items.some((i) => i.ticked);
+  const n = scope().filter((i) => i.info).length;
   run.disabled = busy || n === 0;
-  run.textContent = busy ? t("working") : n === 1 ? t("clean1") : t("cleanN", { n });
-  $("save-all").hidden = !items.some(savable) || busy;
+  run.textContent = busy ? t("working") : some ? t("cleanTicked", { n }) : n === 1 ? t("clean1") : t("cleanN", { n });
+  const saveN = scope().filter(savable).length;
+  $("save-all").hidden = !saveN || busy;
+  $("save-all").textContent = some ? t("saveTicked", { n: saveN }) : t("saveAll");
+  $<HTMLButtonElement>("clear-list").disabled = busy;
+  $<HTMLButtonElement>("add").disabled = busy;
+  $<HTMLButtonElement>("add-folder").disabled = busy;
   $("export-all").hidden = items.length < 2 || busy;
 }
 
@@ -636,9 +849,30 @@ function render() {
   $("drop").classList.toggle("compact", has);
   $("workspace").hidden = !has;
   $("clear-list").hidden = !has;
+  renderSummary();
   renderList();
   renderDetail();
   renderOptions();
+}
+
+// ---------- Theme ----------
+type Theme = "system" | "light" | "dark";
+const THEME_ICONS: Record<Theme, string> = {
+  system: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg>`,
+  light: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`,
+  dark: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>`,
+};
+let theme: Theme = (() => {
+  try { const v = localStorage.getItem(THEME_KEY); return v === "light" || v === "dark" ? v : "system"; } catch { return "system"; }
+})();
+function applyTheme() {
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  const btn = $("theme");
+  const label = t(theme === "system" ? "themeSystem" : theme === "light" ? "themeLight" : "themeDark");
+  btn.innerHTML = THEME_ICONS[theme];
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
 }
 
 // ---------- Self-test (native acceptance; inert unless CI places a sample) ----------
@@ -684,23 +918,65 @@ async function selftest() {
 // ---------- Wiring ----------
 const langSel = $<HTMLSelectElement>("lang");
 langSel.innerHTML = LANGS.map(([code, name]) => `<option value="${code}" ${code === lang() ? "selected" : ""}>${name}</option>`).join("");
-langSel.addEventListener("change", () => { setLang(langSel.value as Lang); applyStatic(); render(); });
+langSel.addEventListener("change", () => { setLang(langSel.value as Lang); applyStatic(); applyTheme(); render(); });
+$("theme").addEventListener("click", () => {
+  theme = theme === "system" ? "light" : theme === "light" ? "dark" : "system";
+  try { if (theme === "system") localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, theme); } catch { /* ignore */ }
+  applyTheme();
+});
+/** Delete removes the ticked files, or the highlighted one when none is ticked. */
+const removeKey = () => {
+  const ticked = items.filter((i) => i.ticked);
+  void removeItems(ticked.length ? ticked : items[selected] ? [items[selected]] : []);
+};
+// File list: arrows move, Home/End jump, Space ticks, Ctrl/Cmd+A ticks all, Delete removes.
+$("file-list").addEventListener("keydown", (e) => {
+  const keys: Record<string, () => void> = {
+    ArrowDown: () => select(selected + 1), ArrowUp: () => select(selected - 1),
+    Home: () => select(0), End: () => select(items.length - 1),
+    " ": () => tick(selected, !items[selected]?.ticked),
+    Delete: removeKey, Backspace: removeKey,
+    ContextMenu: () => {
+      const at = $("file-list").querySelector<HTMLLIElement>("li.sel")?.getBoundingClientRect();
+      if (at) openMenu(selected, at.left + 24, at.top + 24);
+    },
+  };
+  if (e.key.toLowerCase() === "a" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); tickAll(true); return; }
+  if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
+});
+// Shortcuts: Ctrl/Cmd+O add files, +Shift+O add folder, +Enter clean, +S save all, Esc stop.
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
+$("add").title = `${MOD}O`;
+$("add-folder").title = `${MOD}⇧O`;
+$("run").title = `${MOD}Enter`;
+$("save-all").title = `${MOD}S`;
+$("stop").title = "Esc";
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && busy) { stopRequested = true; return; }
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "o" && !busy) { e.preventDefault(); if (e.shiftKey && !isAndroid) void pickFolder(); else void pickFiles(); }
+  else if (k === "enter") { e.preventDefault(); void runClean(); }
+  else if (k === "s" && !busy && scope().some(savable)) { e.preventDefault(); void saveAll(); }
+});
 $("add").addEventListener("click", pickFiles);
 const folderBtn = $("add-folder");
 folderBtn.hidden = isAndroid;
 folderBtn.addEventListener("click", pickFolder);
 $("pick").addEventListener("click", pickFiles);
 $("drop").addEventListener("click", (e) => { if ((e.target as HTMLElement).id !== "pick" && !items.length) pickFiles(); });
-$("run").addEventListener("click", runClean);
+$("run").addEventListener("click", () => void runClean());
 $("stop").addEventListener("click", () => { stopRequested = true; });
 $("save-all").addEventListener("click", saveAll);
 $("export-all").addEventListener("click", () => exportReport(items));
 $("clear-list").addEventListener("click", async () => {
+  if (busy) return;
   const ids = items.map((i) => i.outputId).filter((x): x is number => x !== undefined);
-  if (ids.length) await api.discard(ids);
+  if (ids.length) await api.discard(ids).catch(() => { /* already gone */ });
   for (const i of items) if (i.thumb) URL.revokeObjectURL(i.thumb);
   items.length = 0;
   selected = -1;
+  detailFilter = "";
   status("");
   render();
 });
@@ -722,6 +998,7 @@ window.addEventListener("dragover", (e) => { e.preventDefault(); document.body.c
 window.addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dragging"); });
 window.addEventListener("drop", onDrop);
 applyStatic();
+applyTheme();
 render();
 void takeLaunch();
 selftest();
