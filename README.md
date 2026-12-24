@@ -27,6 +27,8 @@
 - **Never re-encodes.** Metadata is removed at the container level, so pixels, resolution, transparency, animation and colour data stay byte-for-byte identical.
 - **Verifies every result.** Each output is parsed again and checked with SHA-256: image data identical to the original, kept embedded content identical, nothing selected left behind, and the state of any kept credentials.
 - **Keeps motion photos and HDR intact.** Motion-photo videos, depth maps and Ultra HDR gain maps stored after the main image are detected and kept unless you choose to remove them, and their internal index is updated so they still work.
+- **Work with selected files.** Tick files to clean, save or remove only those, or right-click a file. Ctrl/⌘-click, Shift-click, Ctrl/⌘+A and Delete work too.
+- **Presets and themes.** Recommended and Remove everything presets, options that are remembered, and light, dark and system themes.
 - **Folders and batches.** Drop files or whole folders (searched recursively) and clean them in one go. Results are stored on disk, not in memory, so large batches stay light on phones.
 - **Safe saving.** Only results that pass verification can be saved. Desktop saves are atomic, so a file is never left half-written, and originals are never overwritten.
 - **Private by design.** No network access, accounts, telemetry or ads. Files never leave your device.
