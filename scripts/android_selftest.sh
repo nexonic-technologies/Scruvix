@@ -13,7 +13,18 @@ for d in files/selftest selftest; do
 done
 adb shell am start -W -n "$PKG/.MainActivity"
 mkdir -p test-results
+restarts=0
 for i in $(seq 1 60); do
+  # Android closes the app when Google Play services updates itself on a fresh
+  # emulator. Start it again in that case only; a crash still fails the test.
+  if [ "$restarts" -lt 2 ] && [ -z "$(adb shell pidof "$PKG" || true)" ]; then
+    closed=$(adb logcat -d | grep -cE "Killing [0-9]+:$PKG/.*depends on provider com\.google\.android\.gms.* in dying proc" || true)
+    if [ "$closed" -gt "$restarts" ]; then
+      restarts=$((restarts + 1))
+      echo "Closed by a Google Play services update; starting again ($restarts)"
+      adb shell am start -W -n "$PKG/.MainActivity"
+    fi
+  fi
   for d in files/selftest selftest; do
     if out=$(adb shell "run-as $PKG cat $d/result.json" 2>/dev/null) && [[ "$out" == \{* ]]; then
       echo "Android self-test: $out"
