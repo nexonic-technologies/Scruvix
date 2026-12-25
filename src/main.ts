@@ -50,7 +50,7 @@ interface Item {
   ticked?: boolean;
 }
 
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 const MIME: Record<Format, string> = {
   jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heif: "image/heic", avif: "image/avif",
   wav: "audio/wav", mp3: "audio/mpeg", mp4: "video/mp4", mov: "video/quicktime", m4a: "audio/mp4", pdf: "application/pdf",
